@@ -19,14 +19,18 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.gabus.dev.comarca.R;
+import com.gabus.dev.comarca.audio.CombatSoundManager;
 import com.gabus.dev.comarca.databinding.FragmentCombatBinding;
 import com.gabus.dev.comarca.domain.model.Card;
 import com.gabus.dev.comarca.domain.model.CombatState;
 import com.gabus.dev.comarca.domain.model.Enemy;
 import com.gabus.dev.comarca.domain.model.Player;
+import com.gabus.dev.comarca.ui.animations.CombatAnimator;
 import com.gabus.dev.comarca.ui.components.CardViewCustom;
+import com.gabus.dev.comarca.ui.components.DamageFlashView;
 import com.gabus.dev.comarca.ui.components.HealthBarView;
 import com.gabus.dev.comarca.ui.components.ManaBarView;
+import com.gabus.dev.comarca.ui.components.ManaParticleView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +44,7 @@ public class CombatFragment extends Fragment {
     private CombatViewModel viewModel;
     private HandAdapter handAdapter;
     private volatile boolean isObserving = true;
+    private CombatSoundManager soundManager;
 
     @Nullable
     @Override
@@ -53,6 +58,8 @@ public class CombatFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(this).get(CombatViewModel.class);
+
+        soundManager = CombatSoundManager.getInstance(requireContext());
 
         setupHandRecyclerView();
         setupEndTurnButton();
@@ -68,13 +75,13 @@ public class CombatFragment extends Fragment {
 
         handAdapter.setOnCardClickListener((card, position) -> {
             handAdapter.setSelectedPosition(position);
+            soundManager.play(CombatSoundManager.SoundType.CARD_SELECT);
             viewModel.playCard(card);
         });
     }
 
     private void setupEndTurnButton() {
         binding.btnEndTurn.setOnClickListener(v -> {
-            // Animate button press
             ObjectAnimator animator = ObjectAnimator.ofFloat(v, "translationY", 0f, 6f);
             animator.setDuration(100);
             animator.setInterpolator(new AccelerateDecelerateInterpolator());
@@ -86,12 +93,12 @@ public class CombatFragment extends Fragment {
                 returnAnim.start();
             }, 100);
 
+            soundManager.play(CombatSoundManager.SoundType.BUTTON_CLICK);
             viewModel.endTurn();
         });
     }
 
     private void observeCombatState() {
-        // Observe via lifecycle
         new Thread(() -> {
             while (isObserving) {
                 try {
@@ -114,32 +121,32 @@ public class CombatFragment extends Fragment {
             return;
         }
 
-        // Update enemy
         Enemy enemy = state.getEnemy();
         binding.tvEnemyName.setText(enemy.getName());
         binding.hpBarEnemy.setMax(enemy.getMaxHP());
         binding.hpBarEnemy.setProgress(enemy.getCurrentHP());
 
-        // Update enemy intent (show next attack damage)
         binding.tvEnemyIntentValue.setText(String.valueOf(enemy.getAttackPower()));
 
-        // Update player HP
         Player player = state.getPlayer();
 
-        // Update mana
         binding.tvManaCount.setText(String.format("%d/%d", player.getCurrentMana(), player.getMaxMana()));
         updateManaGems(player.getCurrentMana(), player.getMaxMana());
 
-        // Update hand
         handAdapter.submitList(player.getHand());
 
-        // Update turn counter
         binding.tvTurnCount.setText(getString(R.string.combat_turn_count, state.getTurnCount()));
 
-        // Update action message
         if (state.getLastActionMessage() != null && !state.getLastActionMessage().isEmpty()) {
             binding.tvActionMessage.setText(state.getLastActionMessage());
             binding.tvActionMessage.setVisibility(View.VISIBLE);
+
+            if (state.getLastActionMessage().contains("daño")) {
+                binding.damageFlash.flashDamage();
+                CombatAnimator.animateShake(binding.hpBarEnemy, 8f, 400);
+                soundManager.play(CombatSoundManager.SoundType.ATTACK);
+            }
+
             binding.tvActionMessage.postDelayed(() -> {
                 if (binding != null) {
                     binding.tvActionMessage.setVisibility(View.GONE);
@@ -147,7 +154,6 @@ public class CombatFragment extends Fragment {
             }, 2000);
         }
 
-        // Enable/disable end turn based on phase
         binding.btnEndTurn.setEnabled(state.getCurrentPhase() == CombatState.Phase.PLAYER_TURN);
     }
 
@@ -168,8 +174,16 @@ public class CombatFragment extends Fragment {
                 gem.setBackgroundResource(R.drawable.bg_mana_gem_inactive);
             }
 
-            // Rotate 45 degrees for diamond shape
             gem.setRotation(45f);
+
+            final int gemIndex = i;
+            if (i >= current) {
+                gem.postDelayed(() -> {
+                    if (binding != null) {
+                        CombatAnimator.animateManaUse(gem);
+                    }
+                }, 100);
+            }
 
             container.addView(gem);
         }
@@ -178,15 +192,18 @@ public class CombatFragment extends Fragment {
     private void showGameOver(CombatState state) {
         if (state.getCurrentPhase() == CombatState.Phase.VICTORY) {
             binding.tvActionMessage.setText(R.string.combat_victory);
+            CombatAnimator.animateVictory(binding.tvActionMessage);
+            soundManager.play(CombatSoundManager.SoundType.VICTORY);
         } else {
             binding.tvActionMessage.setText(R.string.combat_defeat);
+            CombatAnimator.animatePulse(binding.tvActionMessage, 1.2f, 600);
+            soundManager.play(CombatSoundManager.SoundType.DEFEAT);
         }
         binding.tvActionMessage.setVisibility(View.VISIBLE);
         binding.btnEndTurn.setEnabled(false);
     }
 
     private void startDemoCombat() {
-        // Create demo player with cards
         Player player = new Player(80, 3);
         List<Card> deck = new ArrayList<>();
         deck.add(new Card(1, "Strike", 1, 1, 3, 0, "Golpe básico", null, 0));
@@ -197,15 +214,17 @@ public class CombatFragment extends Fragment {
         deck.add(new Card(6, "Heal", 2, 1, 0, 3, "Curación menor", null, 0));
         player.setDeck(deck);
 
-        // Draw initial hand (3 cards)
         for (int i = 0; i < 3 && i < deck.size(); i++) {
             player.getHand().add(deck.get(i));
         }
 
-        // Create demo enemy
         Enemy enemy = new Enemy("Cave Ogre", 50, 10, 2, Enemy.EnemyPattern.AGGRESSIVE);
 
         viewModel.startCombat(player, enemy);
+
+        binding.ivEnemyAvatar.post(() -> {
+            CombatAnimator.animateEnemyAppear(binding.ivEnemyAvatar);
+        });
     }
 
     @Override
