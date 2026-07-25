@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace 'com.gabus.dev.comarca'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.gabus.dev.comarca"

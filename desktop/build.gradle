@@ -1,0 +1,29 @@
+plugins {
+    id 'java-library'
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+dependencies {
+    implementation project(':core')
+    implementation libs.gdx.backend.lwjgl3
+    runtimeOnly libs.gdx.platform
+    runtimeOnly "com.badlogicgames.gdx:gdx-platform:1.14.1:natives-desktop"
+}
+
+application {
+    mainClass = 'com.gabus.dev.comarca.DesktopLauncher'
+}
+
+tasks.register('runDesktop', JavaExec) {
+    dependsOn classes
+    mainClass = 'com.gabus.dev.comarca.DesktopLauncher'
+    classpath = sourceSets.main.runtimeClasspath
+    standardInput = System.in
+    workingDir = project(':android').projectDir.absolutePath + '/assets'
+    ignoreExitValue = true
+}

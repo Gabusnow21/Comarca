@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Comarca"
-include ':app'
+include ':app', ':core', ':android', ':desktop'
